@@ -1,6 +1,6 @@
 "use strict";
 /* main.js: tabs (hash routing), start-up, background refresh, service worker. */
-const APP_VERSION = 17;   // keep in step with the ?v= in index.html and CACHE in sw.js
+const APP_VERSION = 18;   // keep in step with the ?v= in index.html and CACHE in sw.js
 
 const VIEWS = {
   home: renderHome,
@@ -36,11 +36,13 @@ updateInstallButton();
 
 setSync(cfg ? (pending.length ? 'pending' : 'loading') : 'local');
 route();
-if (cfg) { if (pending.length) pump(); else refresh(false); }
+if (cfg) (pending.length ? pump() : refresh(false)).then(pricesTick);
 
 /* Pick up changes made on another device. 304 answers are cheap and do not count against the rate limit. */
 setInterval(() => { if (cfg && document.visibilityState === 'visible') refresh(true); }, 30000);
-document.addEventListener('visibilitychange', () => { if (cfg && document.visibilityState === 'visible') refresh(true); });
+document.addEventListener('visibilitychange', () => { if (cfg && document.visibilityState === 'visible') refresh(true).then(pricesTick); });
+setInterval(() => { if (document.visibilityState === 'visible') pricesTick(); }, 5 * 60000);
+window.addEventListener('hashchange', pricesTick);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 

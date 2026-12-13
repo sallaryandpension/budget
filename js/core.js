@@ -7,7 +7,9 @@
      expenses: { cats:[{id,name,active}], vals:{ 'YYYY-MM': { catId: number } } },
      income:   { cats:[...],               vals:{ ... } },
      invest:   { accs:[{id,name,type,sub,owner,provider,track,open,source,feeDep,feeBal,
-                        splitEmp,splitEr,splitSev,note,active}],
+                        splitEmp,splitEr,splitSev,note,active,
+                        hold:[{s: symbol or Israeli security number, q: quantity}], holdIls, holdUsd,
+                        holdAt: 'YYYY-MM' (holdings last edited), hauto:{m,v} (last balance written by prices.js)}],
                  vals:{ 'YYYY-MM': { accId: { d: deposit, b: balance } } } }
    }
    Every change goes through an "op" (a plain object) so it can be re-applied
@@ -40,7 +42,8 @@ const pct = v => isNum(v) ? PF1.format(v) + '%' : '';
 
 /* Parses what the user typed or pasted: "1,234", "₪ 1,234.50", "-300", "1234-", "(300)",
    or a calculation like "120+80+45" or "=3*99.9". Empty → null, invalid → NaN. */
-function parseNum(s) {
+function parseNum(s) { const v = parseRaw(s); return isNum(v) ? r2(v) : v; }
+function parseRaw(s) {                  // the same without rounding (quantities such as 0.01234)
   if (s == null) return null;
   s = String(s).replace(/[₪\s ‎‏‪-‮,]/g, '').replace(/[×xX]/g, '*').replace(/÷/g, '/');
   if (s === '') return null;
@@ -50,7 +53,7 @@ function parseNum(s) {
   else if (/^[\d.]+-$/.test(s)) { s = s.slice(0, -1); neg = true; }
   const v = evalExpr(s);
   if (!isNum(v)) return NaN;
-  return r2(neg ? -v : v);
+  return neg ? -v : v;
 }
 function evalExpr(s) {
   let i = 0;
@@ -122,7 +125,8 @@ const REPORTS = {
 };
 
 /* color: a CSS variable (css/app.css) from the validated chart palette, light and dark.
-   fees: has management fees; split: deposit rates from salary; term: interest rate and maturity date */
+   fees: has management fees; split: deposit rates from salary; term: interest rate and maturity date;
+   stocks: can list securities whose prices are updated automatically (prices.js) */
 const INV_TYPES = {
   pension: { name: 'קרן פנסיה', short: 'פנסיה', color: 'var(--t-pension)', source: 'payroll',
     subs: ['קרן פנסיה מקיפה', 'קרן פנסיה כללית (משלימה)', 'ביטוח מנהלים'], fees: true, split: true,
@@ -137,7 +141,7 @@ const INV_TYPES = {
     subs: ['פוליסת חיסכון', 'ביטוח חיים משולב חיסכון'], fees: true, split: false,
     hint: 'חיסכון בחברת ביטוח. נזיל בכל עת, מס על הרווח במשיכה.' },
   broker: { name: 'ברוקר / תיק השקעות', short: 'ברוקר', color: 'var(--t-broker)', source: 'bank',
-    subs: ['ברוקר ישראלי', 'ברוקר זר', 'תיק ניירות ערך בבנק', 'תיק מנוהל', 'קרנות נאמנות'], split: false,
+    subs: ['ברוקר ישראלי', 'ברוקר זר', 'תיק ניירות ערך בבנק', 'תיק מנוהל', 'קרנות נאמנות'], split: false, stocks: true,
     hint: 'חשבון מסחר פרטי או תיק בבנק. אפשר להוסיף כמה שרוצים.' },
   deposit: { name: 'פיקדון / חיסכון בבנק', short: 'פיקדון', color: 'var(--t-deposit)', source: 'bank',
     subs: ['פיקדון שקלי', 'פיקדון צמוד מדד', 'פיקדון במט״ח', 'תוכנית חיסכון', 'פק״מ', 'חשבון חיסכון בריבית'], split: false, term: true,
@@ -149,7 +153,7 @@ const INV_TYPES = {
     subs: ['דירה למגורים', 'דירה להשקעה', 'קרקע', 'נדל״ן בחו״ל', 'קרן נדל״ן / ריט'], split: false,
     hint: 'דירה, קרקע או קרן נדל״ן. ביתרה רושמים שווי משוער, ובהפקדות את מה שהושקע.' },
   other: { name: 'השקעה אחרת', short: 'אחר', color: 'var(--t-other)', source: 'bank',
-    subs: ['קרן כספית', 'מניות / אופציות מהעבודה (RSU)', 'קריפטו', 'זהב', 'מט״ח', 'הלוואות P2P', 'הלוואה שנתתי', 'אחר'], split: false,
+    subs: ['קרן כספית', 'מניות / אופציות מהעבודה (RSU)', 'קריפטו', 'זהב', 'מט״ח', 'הלוואות P2P', 'הלוואה שנתתי', 'אחר'], split: false, stocks: true,
     hint: 'קרן כספית, RSU, קריפטו, זהב וכל השקעה אחרת.' },
 };
 const INV_ORDER = ['pension', 'hish', 'gemel', 'policy', 'broker', 'deposit', 'cash', 'realestate', 'other'];
@@ -209,6 +213,7 @@ function cleanVals(vals, fix) {
   return out;
 }
 const SAFE_ID = /^[\w-]{1,40}$/;          // ids end up in HTML attributes and selectors
+const HOLD_KEY = /^[A-Z0-9^.=-]{1,24}$/;  // a security as typed: TEVA.TA, VOO, BTC-USD or an Israeli number (604611)
 const toNum = v => isNum(v) ? v : (typeof v === 'string' && v.trim() !== '' && isNum(+v) ? +v : undefined);
 function normalize(d) {
   const f = freshData();
@@ -223,6 +228,8 @@ function normalize(d) {
   }
   const iv = d.invest && typeof d.invest === 'object' ? d.invest : {};
   iv.accs = Array.isArray(iv.accs) ? iv.accs.filter(a => a && SAFE_ID.test(a.id) && INV_TYPES[a.type] && typeof a.name === 'string') : [];
+  for (const a of iv.accs) if (a.hold != null)
+    a.hold = Array.isArray(a.hold) ? a.hold.filter(h => h && HOLD_KEY.test(h.s) && isNum(h.q)) : null;
   iv.vals = cleanVals(iv.vals, v => {
     if (!v || typeof v !== 'object') return;
     const o = {}, dd = toNum(v.d), bb = toNum(v.b);

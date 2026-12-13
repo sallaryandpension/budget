@@ -20,7 +20,11 @@ function investSpec(f) {
     get: (m, id) => invCell(m, id)?.[f],
     carryBefore: (id, m0) => lastBal(id, shiftMonth(m0, -1))?.v ?? null,
     monthActive: invDepMonth,
-    commit: list => change({ t: 'inv', list: list.map(([m, id, v]) => [m, id, f, v]) }, { render: false }),
+    commit: list => {
+      change({ t: 'inv', list: list.map(([m, id, v]) => [m, id, f, v]) }, { render: false });
+      if (f === 'b' && list.some(([m, id]) => data.invest.accs.some(a => a.id === id && isAutoBal(a, m))))
+        toast('היתרה הזו מחושבת מהניירות, ותתעדכן שוב עם המחירים');
+    },
     rerender: () => renderView('invest'),
     onItem: id => openAccount(id),
   };
@@ -48,6 +52,7 @@ function renderInvest() {
       <div class="tools">
         <button type="button" class="btn small" data-a="add">+ חשבון</button>
         <button type="button" class="btn small" data-a="bal" title="להזין את היתרה הנוכחית של כל החשבונות בבת אחת">💰 עדכון יתרות</button>
+        ${anyHold() ? priceBtnHtml() : ''}
         <button type="button" class="btn ghost small" data-a="ret" title="התשואה השנתית המשוערת של כל חשבון, לתחזיות">📊 תשואה משוערת</button>
         <button type="button" class="btn ghost small" data-a="flip">⇄ ${spec.flip ? 'חודשים בעמודות' : 'חודשים בשורות'}</button>
         <button type="button" class="btn ghost small" data-a="xlout" title="כל הדוחות בקובץ אקסל אחד">⬇ אקסל</button>
@@ -63,6 +68,7 @@ function renderInvest() {
       : 'השווי של החשבון בסוף החודש, לפי הדוח או האפליקציה של הגוף המנהל. מספיק למלא כשיש נתון חדש.'}</p>
     ${spec.items.length ? `<div class="gridwrap">${gridHtml(spec)}</div><p class="hint" data-info></p>` : '<div class="empty">כל החשבונות סגורים.</div>'}
     ${TIPS_HTML}
+    ${portfolioHtml()}
     <h3 class="sec">החשבונות</h3>
     <div class="accs">${sortedAccs().map(accCard).join('')}</div>`;
   bindYearBar(el, 'invest');
@@ -78,6 +84,7 @@ function renderInvest() {
   el.querySelector('[data-a="xlout"]').onclick = exportExcel;
   el.querySelector('[data-a="xlin"]').onclick = pickExcelFile;
   el.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openAccount(b.dataset.edit));
+  bindPortfolio(el);
 }
 
 function accCard(a) {
@@ -104,7 +111,8 @@ function accCard(a) {
       ${a.active === false ? '<div><span>מצב</span>סגור</div>' : ''}
     </div>
     ${a.note ? `<div class="acc-note">${esc(a.note)}</div>` : ''}
-    <button type="button" class="btn ghost small" data-edit="${a.id}">✎ עריכה</button>
+    <div class="acc-f"><button type="button" class="btn ghost small" data-edit="${a.id}">✎ עריכה</button>
+      ${T.stocks && a.active !== false ? `<button type="button" class="btn ghost small" data-hold="${a.id}">📊 ${usesHold(a) ? `ניירות (${a.hold.length})` : 'הוספת ניירות'}</button>` : ''}</div>
   </div>`;
 }
 
@@ -126,10 +134,10 @@ function openBalances(month) {
       <label for="balMonth">נכון לסוף החודש</label>
       <input type="month" id="balMonth" value="${m}" style="max-width:200px">
       <div class="balist">${accs.map(a => {
-        const own = invCell(m, a.id)?.b, last = lastBal(a.id, m);
+        const own = invCell(m, a.id)?.b, last = lastBal(a.id, m), auto = isAutoBal(a, m);
         return `<div class="balrow" style="--c:${INV_TYPES[a.type].color}">
-          <div class="bn"><b>${esc(a.name)}</b><small>${INV_TYPES[a.type].short}${last && !isNum(own) ? ` · אחרונה: ${money(last.v)} (${monthNum(last.m)})` : ''}</small></div>
-          <div class="unit"><input type="text" inputmode="decimal" data-acc="${a.id}" value="${cellText(own)}" placeholder="${last && !isNum(own) ? NF2.format(last.v) : '0'}"><span>₪</span></div></div>`;
+          <div class="bn"><b>${esc(a.name)}</b><small>${INV_TYPES[a.type].short}${last && !isNum(own) ? ` · אחרונה: ${money(last.v)} (${monthNum(last.m)})` : ''}${auto ? ' · מחושב מהניירות' : ''}</small></div>
+          <div class="unit"><input type="text" inputmode="decimal" data-acc="${a.id}" value="${cellText(own)}" ${auto ? 'disabled' : ''} placeholder="${last && !isNum(own) ? NF2.format(last.v) : '0'}"><span>₪</span></div></div>`;
       }).join('')}</div>
       <div class="sheet-actions"><button type="button" class="btn ghost" data-close>ביטול</button><button type="button" class="btn" id="balSave">שמירה</button></div>`);
     $('#balMonth').onchange = e => { if (validMonth(e.target.value)) { m = e.target.value; draw(); } };
@@ -146,7 +154,7 @@ function openBalances(month) {
       closeSheet();
       toast(list.length ? `עודכנו ${list.length} יתרות ל${monthName(m)}` : 'לא היה שינוי');
     };
-    const first = sh.querySelector('[data-acc]'); first && first.focus();
+    const first = sh.querySelector('[data-acc]:not(:disabled)'); first && first.focus();
   };
   if (!accs.length) { toast('עדיין אין חשבונות השקעה'); return; }
   draw();
@@ -275,6 +283,8 @@ function openAccount(id, presetType) {
       if (!T.fees) f.feeDep = f.feeBal = null;
       if (!T.split) f.splitEmp = f.splitEr = f.splitSev = null;
       if (!T.term) { f.rate = null; f.maturity = ''; }
+      // The securities have their own window (prices.js): do not write back the copy taken when this one opened.
+      for (const k of ['hold', 'holdIls', 'holdUsd', 'holdAt', 'hauto']) if (T.stocks) delete f[k]; else if (acc?.hold) f[k] = null;
       if (acc) { const { id: _, ...patch } = f; change({ t: 'accSet', id: acc.id, patch }); toast('נשמר'); }
       else { change({ t: 'accAdd', acc: Object.assign({ id: uid() }, f) }); toast('החשבון נוסף'); }
       closeSheet();
