@@ -32,6 +32,7 @@ const HOLD_EXAMPLES = [
 const PRICE_ERR = { notfound: 'לא נמצא. כדאי לבדוק את הסימול', noprice: 'אין מחיר לנייר הזה' };
 const CUR_SIGN = { ILS: '₪', USD: '$', EUR: '€', GBP: '£' };
 const QF = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 8 });
+const RATE = new Intl.NumberFormat('he-IL', { minimumFractionDigits: 4, maximumFractionDigits: 4 });   // a daily move is often under one agora
 const priceText = (p, c) => `${CUR_SIGN[c] || esc(c) + ' '}${NF2.format(p)}`;
 
 /* "brk.b" → BRK-B, "ANLT.F1" (as on the Tel Aviv exchange site) → ANLT-F1.TA. null = not a symbol. */
@@ -156,9 +157,9 @@ async function requestPrices() {
     toast(e instanceof TypeError ? 'אין חיבור לאינטרנט' : 'העדכון נכשל: ' + e.message);
   } finally { priceRun = false; paintPriceButtons(); }
 }
-const PRICE_BTN = () => priceRun ? '⏳ מביא מחירים…' : '🔄 עדכון מחירים';
-const priceBtnHtml = () => `<button type="button" class="btn small" data-prices ${priceRun ? 'disabled' : ''} title="המחירים מתעדכנים לבד פעם ביום. הכפתור מביא אותם עכשיו (בערך חצי דקה)">${PRICE_BTN()}</button>`;
-function paintPriceButtons() { $$('[data-prices]').forEach(b => { b.textContent = PRICE_BTN(); b.disabled = priceRun; }); }
+const PRICE_BTN = label => priceRun ? '⏳ מביא מחירים…' : '🔄 ' + label;
+const priceBtnHtml = (label = 'עדכון מחירים') => `<button type="button" class="btn small" data-prices="${label}" ${priceRun ? 'disabled' : ''} title="המחירים ושער הדולר מתעדכנים לבד פעם ביום. הכפתור מביא אותם עכשיו (בערך חצי דקה)">${PRICE_BTN(label)}</button>`;
+function paintPriceButtons() { $$('[data-prices]').forEach(b => { b.textContent = PRICE_BTN(b.dataset.prices); b.disabled = priceRun; }); }
 document.addEventListener('click', e => { if (e.target.closest('[data-prices]')) requestPrices(); });
 
 /* ---------- The securities on the investments page ---------- */
@@ -169,8 +170,9 @@ const isStale = x => !!x?.t && Date.now() - new Date(x.t) > 7 * 864e5;
 function portfolioHtml() {
   const accs = sortedAccs().filter(usesHold);
   if (!accs.length) return '';
-  const when = prices ? `עודכן ב-${timeText(prices.updated)}${prices.fx.USD > 0 ? ` · דולר ${priceText(prices.fx.USD, 'ILS')}` : ''}` : cfg ? 'עוד לא הגיעו מחירים' : 'העדכון האוטומטי דורש חיבור ל-GitHub (בהגדרות)';
-  return `<h3 class="sec">📊 ניירות ערך <small class="muted">${when}</small></h3>
+  const when = prices ? `עודכן ב-${timeText(prices.updated)}` : cfg ? 'עוד לא הגיעו מחירים' : 'העדכון האוטומטי דורש חיבור ל-GitHub (בהגדרות)';
+  return `<div class="sechead"><h3 class="sec">📊 ניירות ערך <small class="muted">${when}</small></h3>
+      <div class="fxbox"><span>💵 דולר</span> <b class="n">${prices?.fx.USD > 0 ? '₪' + RATE.format(prices.fx.USD) : '—'}</b>${priceBtnHtml('עדכון')}</div></div>
     ${accs.map(a => {
       const R = holdValue(a, prices);
       return `<section class="card hold" style="--c:${INV_TYPES[a.type].color}">

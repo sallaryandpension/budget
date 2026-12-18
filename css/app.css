@@ -346,6 +346,9 @@ table.items td small.muted { font-size: 11.5px; }
 @media (max-width: 560px) { .balrow { flex-wrap: wrap; } .balrow .retpick { width: auto; flex: 1; } }
 
 /* ---------- Securities ---------- */
+.sechead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: 8px; }
+.fxbox { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 5px 12px; padding-inline-end: 6px; font-size: 14px; }
+.fxbox b { font-size: 16px; }
 .acc-f { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 .hold { border-top: 4px solid var(--c); }
 .hold h3 { align-items: center; }
