@@ -129,6 +129,14 @@ async function writeRequest(id) {
   }
   throw new Error('התנגשות חוזרת עם מכשיר אחר');
 }
+/* What the last run really refreshed. A security that failed keeps its old price (with x.e), so it is named. */
+function updateSummary() {
+  const keys = [...new Set(data.invest.accs.filter(usesHold).flatMap(a => a.hold.map(h => h.s)))];
+  const bad = keys.filter(k => !(prices.q[k]?.p > 0) || prices.q[k].e), n = keys.length - bad.length;
+  if (!(prices.fx.USD > 0) || prices.fxErr?.includes('USD')) bad.push('שער הדולר');
+  const ok = [n === 1 ? 'נייר אחד' : n ? `${n} ניירות` : '', bad.includes('שער הדולר') ? '' : 'שער הדולר'].filter(Boolean).join(' ו');
+  return [ok && `✓ עודכנו ${ok}`, bad.length && `לא התקבל מחיר חדש: ${bad.join(', ')}`].filter(Boolean).join(' · ');
+}
 async function requestPrices() {
   if (priceRun) return;
   if (!cfg) {
@@ -151,14 +159,13 @@ async function requestPrices() {
       done = !!prices && (prices.req === id || (!!prices.req && prices.req !== before));
     }
     if (!done) { toast('המחירים עוד לא הגיעו. הם ייכנסו לבד כשהעדכון יסתיים.'); return; }
-    const bad = [...new Set(data.invest.accs.filter(usesHold).flatMap(a => holdValue(a, prices).missing))];
-    toast(bad.length ? `אין מחיר ל: ${bad.join(', ')}` : '✓ המחירים עודכנו');
+    toast(updateSummary());
   } catch (e) {
     toast(e instanceof TypeError ? 'אין חיבור לאינטרנט' : 'העדכון נכשל: ' + e.message);
   } finally { priceRun = false; paintPriceButtons(); }
 }
 const PRICE_BTN = label => priceRun ? '⏳ מביא מחירים…' : '🔄 ' + label;
-const priceBtnHtml = (label = 'עדכון מחירים') => `<button type="button" class="btn small" data-prices="${label}" ${priceRun ? 'disabled' : ''} title="המחירים ושער הדולר מתעדכנים לבד פעם ביום. הכפתור מביא אותם עכשיו (בערך חצי דקה)">${PRICE_BTN(label)}</button>`;
+const priceBtnHtml = (label = 'עדכון מחירים') => `<button type="button" class="btn small" data-prices="${label}" ${priceRun ? 'disabled' : ''} title="המחירים ושער הדולר מתעדכנים לבד פעם ביום. הכפתור מעדכן עכשיו את שניהם (בערך חצי דקה)">${PRICE_BTN(label)}</button>`;
 function paintPriceButtons() { $$('[data-prices]').forEach(b => { b.textContent = PRICE_BTN(b.dataset.prices); b.disabled = priceRun; }); }
 document.addEventListener('click', e => { if (e.target.closest('[data-prices]')) requestPrices(); });
 
@@ -172,7 +179,7 @@ function portfolioHtml() {
   if (!accs.length) return '';
   const when = prices ? `עודכן ב-${timeText(prices.updated)}` : cfg ? 'עוד לא הגיעו מחירים' : 'העדכון האוטומטי דורש חיבור ל-GitHub (בהגדרות)';
   return `<div class="sechead"><h3 class="sec">📊 ניירות ערך <small class="muted">${when}</small></h3>
-      <div class="fxbox"><span>💵 דולר</span> <b class="n">${prices?.fx.USD > 0 ? '₪' + RATE.format(prices.fx.USD) : '—'}</b>${priceBtnHtml('עדכון')}</div></div>
+      <div class="fxbox"><span>💵 דולר</span> <b class="n">${prices?.fx.USD > 0 ? '₪' + RATE.format(prices.fx.USD) : '—'}</b></div>${priceBtnHtml('עדכון')}</div>
     ${accs.map(a => {
       const R = holdValue(a, prices);
       return `<section class="card hold" style="--c:${INV_TYPES[a.type].color}">

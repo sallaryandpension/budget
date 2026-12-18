@@ -1,6 +1,6 @@
 "use strict";
 /* main.js: tabs (hash routing), start-up, background refresh, service worker. */
-const APP_VERSION = 19;   // keep in step with the ?v= in index.html and CACHE in sw.js
+const APP_VERSION = 20;   // keep in step with the ?v= in index.html and CACHE in sw.js
 
 const VIEWS = {
   home: renderHome,
